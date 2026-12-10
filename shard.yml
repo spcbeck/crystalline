@@ -1,0 +1,15 @@
+name: crystalline
+version: 0.1.0
+authors:
+  - Sean Beck <spbeck@gmail.com>
+
+description: |
+  Pure-Crystal procedural 3D geometry generator for deterministic GLB synthesis: parametric buildings, multi-order recursive trees, and orthogonal 3D trusses/scaffolding targeting glTF 2.0, Godot 4, and Geode pipelines.
+
+targets:
+  crystalline:
+    main: src/cli.cr
+
+crystal: ">= 1.14.0"
+
+license: MIT
