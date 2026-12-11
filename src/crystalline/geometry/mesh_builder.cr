@@ -20,16 +20,36 @@ module Crystalline
       end
     end
 
-    # Accumulates indexed triangle geometry (positions, normals, UVs) for a single material surface.
+    # Accumulates indexed triangle geometry (positions, normals, UVs, optional UV2) for a single material surface.
     class PrimitiveBuilder
       getter material_index : Int32
       getter positions = [] of Float32
       getter normals = [] of Float32
       getter uvs = [] of Float32
+      getter uv2s = [] of Float32
       getter indices = [] of UInt32
       getter vertex_count : Int32 = 0
 
       def initialize(@material_index : Int32)
+      end
+
+      def has_uv2? : Bool
+        !@uv2s.empty? && @uv2s.size == @vertex_count * 2
+      end
+
+      def replace_geometry!(
+        positions : Array(Float32),
+        normals : Array(Float32),
+        uvs : Array(Float32),
+        uv2s : Array(Float32),
+        indices : Array(UInt32),
+      ) : Nil
+        @positions = positions
+        @normals = normals
+        @uvs = uvs
+        @uv2s = uv2s
+        @indices = indices
+        @vertex_count = positions.size // 3
       end
 
       def empty? : Bool

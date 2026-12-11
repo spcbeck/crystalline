@@ -154,6 +154,11 @@ describe Crystalline::Generators do
       st_rec = Crystalline::Recipe.from_yaml("kind: streetscape\nname: Street_#{part}\nseed: 7\nparams:\n  part: #{part}\n")
       st_doc = Crystalline.generate(st_rec)
       st_doc.total_triangles.should be > 20
+      st_doc.primitives.reject(&.empty?).each(&.has_uv2?.should be_true)
     end
+
+    no_uv2 = Crystalline::Recipe.from_yaml("kind: building\nname: NoUv2\nemit_uv2: false\n")
+    no_uv2_doc = Crystalline.generate(no_uv2)
+    no_uv2_doc.primitives.reject(&.empty?).each(&.has_uv2?.should be_false)
   end
 end

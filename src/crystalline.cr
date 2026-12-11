@@ -2,6 +2,7 @@ require "./crystalline/errors"
 require "./crystalline/math"
 require "./crystalline/geometry/polygon"
 require "./crystalline/geometry/mesh_builder"
+require "./crystalline/geometry/uv_atlas"
 require "./crystalline/glb/writer"
 require "./crystalline/recipe"
 require "./crystalline/generators/truss"
@@ -10,7 +11,7 @@ require "./crystalline/generators/building"
 require "./crystalline/generators/streetscape"
 
 module Crystalline
-  VERSION           = "0.1.0"
+  VERSION           = "0.2.0"
   RECIPE_EXTENSIONS = [".cryst.yml", ".cryst.yaml", ".geo.yml", ".geo.yaml"]
 
   # Metadata describing a built-in generator kind for CLI discovery (`crystalline list`).
@@ -64,18 +65,20 @@ module Crystalline
 
   # Synthesizes a `Geometry::MeshDocument` from a parsed `Recipe`.
   def self.generate(recipe : Recipe) : Geometry::MeshDocument
-    case recipe.kind
-    when "truss", "scaffolding", "scaffold"
-      Generators::Truss.build(recipe)
-    when "tree", "foliage"
-      Generators::Tree.build(recipe)
-    when "building", "architecture"
-      Generators::Building.build(recipe)
-    when "streetscape", "prop", "street_prop"
-      Generators::Streetscape.build(recipe)
-    else
-      raise GeneratorError.new("Unknown crystalline generator kind '#{recipe.kind}' (expected truss, tree, building, or streetscape)")
-    end
+    doc = case recipe.kind
+          when "truss", "scaffolding", "scaffold"
+            Generators::Truss.build(recipe)
+          when "tree", "foliage"
+            Generators::Tree.build(recipe)
+          when "building", "architecture"
+            Generators::Building.build(recipe)
+          when "streetscape", "prop", "street_prop"
+            Generators::Streetscape.build(recipe)
+          else
+            raise GeneratorError.new("Unknown crystalline generator kind '#{recipe.kind}' (expected truss, tree, building, or streetscape)")
+          end
+    Geometry::UvAtlas.pack_uv2!(doc, margin: recipe.uv2_margin) if recipe.emit_uv2?
+    doc
   end
 
   # Loads a recipe YAML file, runs generation, and exports a binary glTF 2.0 `.glb`.

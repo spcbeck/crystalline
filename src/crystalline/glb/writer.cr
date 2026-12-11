@@ -1,5 +1,6 @@
 require "file_utils"
 require "json"
+require "random/secure"
 
 module Crystalline
   # Writes `Geometry::MeshDocument` instances into self-contained binary glTF 2.0 (`.glb`) files.
@@ -41,17 +42,21 @@ module Crystalline
         _ = pos_bv
         _, nrm_acc = append_vec_accessor(bin_io, buffer_views, accessors, prim.normals, "VEC3", 3)
         _, uv_acc = append_vec_accessor(bin_io, buffer_views, accessors, prim.uvs, "VEC2", 2)
+        uv2_acc = prim.has_uv2? ? append_vec_accessor(bin_io, buffer_views, accessors, prim.uv2s, "VEC2", 2)[1] : nil
         _, idx_acc = append_index_accessor(bin_io, buffer_views, accessors, prim.indices)
 
+        attrs = {
+          "POSITION"   => pos_acc,
+          "NORMAL"     => nrm_acc,
+          "TEXCOORD_0" => uv_acc,
+        }
+        attrs["TEXCOORD_1"] = uv2_acc if uv2_acc
+
         gl_primitives << JSON.parse({
-          "attributes" => {
-            "POSITION"   => pos_acc,
-            "NORMAL"     => nrm_acc,
-            "TEXCOORD_0" => uv_acc,
-          },
-          "indices"  => idx_acc,
-          "material" => mat_remap[prim.material_index],
-          "mode"     => 4,
+          "attributes" => attrs,
+          "indices"    => idx_acc,
+          "material"   => mat_remap[prim.material_index],
+          "mode"       => 4,
         }.to_json)
       end
 
@@ -82,21 +87,34 @@ module Crystalline
       end
       json_bytes = json_io.to_slice
 
-      FileUtils.mkdir_p(File.dirname(out_path))
+      out_dir = File.dirname(out_path)
+      begin
+        FileUtils.mkdir_p(out_dir) unless Dir.exists?(out_dir)
+      rescue File::AlreadyExistsError
+        raise ExportError.new("Output parent is not a directory: #{out_dir}") unless Dir.exists?(out_dir)
+      end
+
       total_len = (12 + 8 + json_bytes.size + 8 + bin_bytes.size).to_u32
+      tmp_path = "#{out_path}.tmp.#{Random::Secure.hex(6)}"
 
-      File.open(out_path, "wb") do |f|
-        f.write_bytes(GLB_MAGIC, IO::ByteFormat::LittleEndian)
-        f.write_bytes(GLB_VERSION, IO::ByteFormat::LittleEndian)
-        f.write_bytes(total_len, IO::ByteFormat::LittleEndian)
+      begin
+        File.open(tmp_path, "wb") do |file|
+          file.write_bytes(GLB_MAGIC, IO::ByteFormat::LittleEndian)
+          file.write_bytes(GLB_VERSION, IO::ByteFormat::LittleEndian)
+          file.write_bytes(total_len, IO::ByteFormat::LittleEndian)
 
-        f.write_bytes(json_bytes.size.to_u32, IO::ByteFormat::LittleEndian)
-        f.write_bytes(CHUNK_JSON, IO::ByteFormat::LittleEndian)
-        f.write(json_bytes)
+          file.write_bytes(json_bytes.size.to_u32, IO::ByteFormat::LittleEndian)
+          file.write_bytes(CHUNK_JSON, IO::ByteFormat::LittleEndian)
+          file.write(json_bytes)
 
-        f.write_bytes(bin_bytes.size.to_u32, IO::ByteFormat::LittleEndian)
-        f.write_bytes(CHUNK_BIN, IO::ByteFormat::LittleEndian)
-        f.write(bin_bytes)
+          file.write_bytes(bin_bytes.size.to_u32, IO::ByteFormat::LittleEndian)
+          file.write_bytes(CHUNK_BIN, IO::ByteFormat::LittleEndian)
+          file.write(bin_bytes)
+        end
+        File.rename(tmp_path, out_path)
+      rescue ex
+        File.delete?(tmp_path)
+        raise ex
       end
     end
 

@@ -5,6 +5,15 @@ All notable changes to `crystalline` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-10
+
+### Added
+- **Non-overlapping `TEXCOORD_1` UV2 lightmap/bake atlas (`Crystalline::Geometry::UvAtlas.pack_uv2!`):** Automatically groups planar connected mesh islands and deterministically shelf-packs non-overlapping UV2 coordinates into `[0, 1]` across all materials for clean surface baking (`facet bake --uv-set 1`) and lightmapping.
+- **Recipe & CLI controls:** Added `emit_uv2` (default `true`) and `uv2_margin` (default `0.004`) recipe/override fields, plus `--no-uv2` and `--uv2-margin` flags in `crystalline` CLI, help text, and shell completions.
+
+### Fixed
+- **Atomic GLB output (`Crystalline::GlbWriter`):** Ensures parent output directories exist (`mkdir_p`) and writes via temp file + atomic rename.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

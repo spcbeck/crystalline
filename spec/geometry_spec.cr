@@ -116,4 +116,67 @@ describe Crystalline::Geometry do
       Math.sqrt(nx * nx + ny * ny + nz * nz).should be_close(1.0, 1e-4)
     end
   end
+
+  it "packs non-overlapping [0, 1] TEXCOORD_1 UV2 charts across multiple primitives and exports TEXCOORD_1 in GLB" do
+    doc = Crystalline::Geometry::MeshDocument.new("Uv2Test")
+    m0 = doc.add_material(Crystalline::Geometry::PbrMaterial.new("Steel"))
+    m1 = doc.add_material(Crystalline::Geometry::PbrMaterial.new("Wood"))
+    doc.primitive(m0).add_box_uv(0.0, 0.5, 0.0, 2.0, 1.0, 1.0, 0.5)
+    doc.primitive(m1).add_box_uv(3.0, 1.0, 0.0, 1.0, 2.0, 1.5, 0.5)
+
+    Crystalline::Geometry::UvAtlas.pack_uv2!(doc, margin: 0.005)
+
+    quad_boxes = [] of {Float64, Float64, Float64, Float64}
+    doc.primitives.each do |prim|
+      prim.has_uv2?.should be_true
+      (0...(prim.uv2s.size // 2)).each do |v_idx|
+        u = prim.uv2s[v_idx * 2].to_f64
+        v = prim.uv2s[v_idx * 2 + 1].to_f64
+        u.should be >= 0.0
+        u.should be <= 1.0
+        v.should be >= 0.0
+        v.should be <= 1.0
+      end
+
+      # Each box face is 2 consecutive triangles -> check per-face UV2 AABB separation
+      t_idx = 0
+      while t_idx + 1 < prim.triangle_count
+        min_u = 2.0
+        max_u = -1.0
+        min_v = 2.0
+        max_v = -1.0
+        6.times do |k|
+          vi = prim.indices[t_idx * 3 + k].to_i32
+          u = prim.uv2s[vi * 2].to_f64
+          v = prim.uv2s[vi * 2 + 1].to_f64
+          min_u = u if u < min_u
+          max_u = u if u > max_u
+          min_v = v if v < min_v
+          max_v = v if v > max_v
+        end
+        quad_boxes << {min_u, min_v, max_u, max_v}
+        t_idx += 2
+      end
+    end
+
+    quad_boxes.size.should eq(12)
+    quad_boxes.each_with_index do |box_a, i|
+      quad_boxes.each_with_index do |box_b, j|
+        next if j <= i
+        disjoint = box_a[2] <= box_b[0] + 1e-6 || box_b[2] <= box_a[0] + 1e-6 ||
+                   box_a[3] <= box_b[1] + 1e-6 || box_b[3] <= box_a[1] + 1e-6
+        disjoint.should be_true
+      end
+    end
+
+    with_temp_dir do |dir|
+      out_glb = File.join(dir, "uv2.glb")
+      Crystalline::GlbWriter.write(doc, out_glb)
+      bytes = File.read(out_glb).to_slice
+      json_len = IO::ByteFormat::LittleEndian.decode(UInt32, bytes[12, 4]).to_i32
+      parsed = JSON.parse(String.new(bytes[20, json_len]))
+      parsed["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"]?.should_not be_nil
+      parsed["meshes"][0]["primitives"][1]["attributes"]["TEXCOORD_1"]?.should_not be_nil
+    end
+  end
 end

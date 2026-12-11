@@ -8,6 +8,8 @@ module Crystalline
     getter seed : UInt64
     getter variations : Int32
     getter output : String?
+    getter? emit_uv2 : Bool
+    getter uv2_margin : Float64
     getter params : Hash(String, YAML::Any)
 
     def initialize(
@@ -17,8 +19,13 @@ module Crystalline
       @params : Hash(String, YAML::Any) = {} of String => YAML::Any,
       @variations : Int32 = 1,
       @output : String? = nil,
+      @emit_uv2 : Bool = true,
+      @uv2_margin : Float64 = 0.004,
     )
       raise RecipeError.new("Recipe 'variations' must be >= 1 (got #{@variations})") if @variations < 1
+      if @uv2_margin < 0.0 || @uv2_margin >= 0.25
+        raise RecipeError.new("Recipe 'uv2_margin' must be in [0.0, 0.25) (got #{@uv2_margin})")
+      end
     end
 
     def self.load(path : String, seed_override : UInt64? = nil) : Recipe
@@ -48,6 +55,20 @@ module Crystalline
                      1
                    end
       output = root["output"]?.try(&.as_s?)
+      emit_uv2 = if uv2_raw = root["emit_uv2"]?
+                   b = uv2_raw.as_bool?
+                   raise RecipeError.new("Recipe 'emit_uv2' must be a boolean") if b.nil? && !uv2_raw.raw.nil?
+                   b.nil? ? true : b
+                 else
+                   true
+                 end
+      uv2_margin = if m_raw = root["uv2_margin"]?
+                     mv = m_raw.as_f?.try(&.to_f64) || m_raw.as_i64?.try(&.to_f64)
+                     raise RecipeError.new("Recipe 'uv2_margin' must be a number in [0.0, 0.25)") if mv.nil? && !m_raw.raw.nil?
+                     mv || 0.004
+                   else
+                     0.004
+                   end
 
       params = {} of String => YAML::Any
       if raw_params = root["params"]?.try(&.as_h?)
@@ -55,7 +76,7 @@ module Crystalline
           params[key.as_s] = val
         end
       end
-      Recipe.new(kind.downcase, name, seed, params, variations, output)
+      Recipe.new(kind.downcase, name, seed, params, variations, output, emit_uv2, uv2_margin)
     rescue ex : YAML::ParseException
       raise RecipeError.new("Failed to parse recipe YAML: #{ex.message}")
     end
@@ -113,7 +134,7 @@ module Crystalline
     end
 
     def with_seed(new_seed : UInt64) : Recipe
-      Recipe.new(@kind, @name, new_seed, @params, @variations, @output)
+      Recipe.new(@kind, @name, new_seed, @params, @variations, @output, @emit_uv2, @uv2_margin)
     end
 
     # Returns a cloned recipe with optional seed, parameter overrides, and variation count applied.
@@ -121,6 +142,8 @@ module Crystalline
       seed_override : UInt64? = nil,
       param_overrides : Hash(String, YAML::Any)? = nil,
       variations_override : Int32? = nil,
+      emit_uv2_override : Bool? = nil,
+      uv2_margin_override : Float64? = nil,
     ) : Recipe
       merged = @params.dup
       if overrides = param_overrides
@@ -132,7 +155,9 @@ module Crystalline
         seed_override || @seed,
         merged,
         variations_override || @variations,
-        @output
+        @output,
+        emit_uv2_override.nil? ? @emit_uv2 : emit_uv2_override,
+        uv2_margin_override || @uv2_margin
       )
     end
   end

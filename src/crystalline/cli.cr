@@ -65,6 +65,8 @@ module Crystalline
       seed_override : UInt64? = nil
       variations_override : Int32? = nil
       seed_step : UInt64 = 1_u64
+      emit_uv2_override : Bool? = nil
+      uv2_margin_override : Float64? = nil
       json_mode = false
 
       i = 0
@@ -86,6 +88,14 @@ module Crystalline
           raise RecipeError.new("Invalid --seed-step value '#{args[i + 1]}' (expected integer >= 1)") unless s && s >= 1_u64
           seed_step = s
           i += 2
+        elsif arg == "--no-uv2"
+          emit_uv2_override = false
+          i += 1
+        elsif arg == "--uv2-margin" && i + 1 < args.size
+          margin = args[i + 1].to_f64?
+          raise RecipeError.new("Invalid --uv2-margin value '#{args[i + 1]}' (expected float in [0.0, 0.25))") unless margin && margin >= 0.0 && margin < 0.25
+          uv2_margin_override = margin
+          i += 2
         elsif arg == "--json"
           json_mode = true
           i += 1
@@ -103,7 +113,10 @@ module Crystalline
         return 1
       end
 
-      recipe = Recipe.load(in_path, seed_override)
+      recipe = Recipe.load(in_path, seed_override).with_overrides(
+        emit_uv2_override: emit_uv2_override,
+        uv2_margin_override: uv2_margin_override
+      )
       stem = Crystalline.stem_from_path(in_path)
       n_vars = variations_override || recipe.variations
       width = n_vars >= 100 ? 3 : 2
@@ -194,7 +207,7 @@ module Crystalline
                 COMPREPLY=( $(compgen -W "truss tree building streetscape -o --out" -- "${cur}") )
                 ;;
               generate|gen)
-                COMPREPLY=( $(compgen -W "-o --out --seed --variations --seed-step --json" -- "${cur}") )
+                COMPREPLY=( $(compgen -W "-o --out --seed --variations --seed-step --no-uv2 --uv2-margin --json" -- "${cur}") )
                 ;;
               list|ls)
                 COMPREPLY=( $(compgen -W "--json" -- "${cur}") )
@@ -225,7 +238,7 @@ module Crystalline
             elif [[ "${words[2]}" == "init" ]]; then
               _arguments '-o[Output path]:file:_files' '1:kind:(truss tree building streetscape)'
             elif [[ "${words[2]}" == "generate" || "${words[2]}" == "gen" ]]; then
-              _arguments '-o[Output path]:file:_files' '--seed[Seed override]:seed:' '--variations[Variation count]:count:' '--seed-step[Seed step]:step:' '--json[Print JSON summary]' '1:recipe:_files'
+              _arguments '-o[Output path]:file:_files' '--seed[Seed override]:seed:' '--variations[Variation count]:count:' '--seed-step[Seed step]:step:' '--no-uv2[Omit TEXCOORD_1 bake atlas]' '--uv2-margin[UV2 chart margin]:margin:' '--json[Print JSON summary]' '1:recipe:_files'
             elif [[ "${words[2]}" == "completions" ]]; then
               _arguments '1:shell:(bash zsh fish)'
             fi
@@ -238,7 +251,7 @@ module Crystalline
           complete -c crystalline -f
           complete -c crystalline -n "__fish_use_subcommand" -a "init generate gen list completions"
           complete -c crystalline -n "__fish_seen_subcommand_from init" -a "truss tree building streetscape"
-          complete -c crystalline -n "__fish_seen_subcommand_from generate gen" -l seed -l variations -l seed-step -l json -s o -l out
+          complete -c crystalline -n "__fish_seen_subcommand_from generate gen" -l seed -l variations -l seed-step -l no-uv2 -l uv2-margin -l json -s o -l out
           complete -c crystalline -n "__fish_seen_subcommand_from list ls" -l json
           complete -c crystalline -n "__fish_seen_subcommand_from completions" -a "bash zsh fish"
           FISH
@@ -291,6 +304,8 @@ module Crystalline
           --seed <N>             Override the recipe seed
           --variations <N>       Emit N deterministic variations (_v01.._vN) incrementing seed by --seed-step
           --seed-step <N>        Seed increment between variations (default: 1)
+          --no-uv2               Omit auto-packed non-overlapping TEXCOORD_1 bake UVs
+          --uv2-margin <F>       Chart padding ratio in [0.0, 0.25) for TEXCOORD_1 packing (default: 0.004)
           --json                 Print machine-readable JSON generation summary
 
         Global Options:
