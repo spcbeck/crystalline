@@ -11,7 +11,7 @@ require "./crystalline/generators/building"
 require "./crystalline/generators/streetscape"
 
 module Crystalline
-  VERSION           = "0.2.1"
+  VERSION           = "0.3.0"
   RECIPE_EXTENSIONS = [".cryst.yml", ".cryst.yaml", ".geo.yml", ".geo.yaml"]
 
   # Metadata describing a built-in generator kind for CLI discovery (`crystalline list`).
