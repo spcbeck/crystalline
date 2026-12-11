@@ -132,8 +132,8 @@ module Crystalline
               {cur.idx0, cur.idx1},
               {cur.idx1, cur.idx2},
               {cur.idx2, cur.idx0},
-            }.each do |(ea, eb)|
-              key = ea < eb ? {ea, eb} : {eb, ea}
+            }.each do |(edge_a, edge_b)|
+              key = edge_a < edge_b ? {edge_a, edge_b} : {edge_b, edge_a}
               neighbors = edge_map[key]?
               next unless neighbors
 
