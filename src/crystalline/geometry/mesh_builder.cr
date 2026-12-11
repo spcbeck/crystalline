@@ -503,11 +503,32 @@ module Crystalline
       end
     end
 
+    # Implicit physics collider volume attached to a generated `MeshDocument`.
+    struct PhysicsCollider
+      getter shape_type : String
+      getter center : Vec3
+      getter size : Vec3
+      getter radius : Float64
+      getter height : Float64
+      getter mass : Float64?
+
+      def initialize(
+        @shape_type : String,
+        @center : Vec3,
+        @size : Vec3 = Vec3.new(1.0, 1.0, 1.0),
+        @radius : Float64 = 0.5,
+        @height : Float64 = 1.0,
+        @mass : Float64? = nil,
+      )
+      end
+    end
+
     # Multi-primitive mesh scene holding materials and primitive accumulators prior to GLB export.
     class MeshDocument
       getter name : String
       getter materials = [] of PbrMaterial
       getter primitives = [] of PrimitiveBuilder
+      property colliders = [] of PhysicsCollider
 
       def initialize(@name : String)
       end
@@ -533,6 +554,54 @@ module Crystalline
 
       def active_material_count : Int32
         @primitives.count { |prim| !prim.empty? }
+      end
+
+      def compute_bounds : {Vec3, Vec3}?
+        min_x = Float64::MAX
+        min_y = Float64::MAX
+        min_z = Float64::MAX
+        max_x = -Float64::MAX
+        max_y = -Float64::MAX
+        max_z = -Float64::MAX
+        any_vertex = false
+
+        @primitives.each do |prim|
+          pos = prim.positions
+          pos_idx = 0
+          while pos_idx + 2 < pos.size
+            vx = pos[pos_idx].to_f64
+            vy = pos[pos_idx + 1].to_f64
+            vz = pos[pos_idx + 2].to_f64
+            min_x = vx if vx < min_x
+            min_y = vy if vy < min_y
+            min_z = vz if vz < min_z
+            max_x = vx if vx > max_x
+            max_y = vy if vy > max_y
+            max_z = vz if vz > max_z
+            any_vertex = true
+            pos_idx += 3
+          end
+        end
+
+        return unless any_vertex
+        {Vec3.new(min_x, min_y, min_z), Vec3.new(max_x, max_y, max_z)}
+      end
+
+      def compute_bounding_sphere_radius(center : Vec3) : Float64
+        max_r2 = 0.0
+        @primitives.each do |prim|
+          pos = prim.positions
+          pos_idx = 0
+          while pos_idx + 2 < pos.size
+            dx = pos[pos_idx].to_f64 - center.x
+            dy = pos[pos_idx + 1].to_f64 - center.y
+            dz = pos[pos_idx + 2].to_f64 - center.z
+            d2 = dx * dx + dy * dy + dz * dz
+            max_r2 = d2 if d2 > max_r2
+            pos_idx += 3
+          end
+        end
+        Math.max(Math.sqrt(max_r2), 1e-4)
       end
     end
   end

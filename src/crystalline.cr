@@ -78,7 +78,57 @@ module Crystalline
             raise GeneratorError.new("Unknown crystalline generator kind '#{recipe.kind}' (expected truss, tree, building, or streetscape)")
           end
     Geometry::UvAtlas.pack_uv2!(doc, margin: recipe.uv2_margin) if recipe.emit_uv2?
+    attach_fitted_physics_collider!(doc, recipe) if recipe.emit_physics?
     doc
+  end
+
+  private def self.attach_fitted_physics_collider!(doc : Geometry::MeshDocument, recipe : Recipe) : Nil
+    bounds = doc.compute_bounds
+    return unless bounds
+    min_pt, max_pt = bounds
+    center = Vec3.new(
+      (min_pt.x + max_pt.x) * 0.5,
+      (min_pt.y + max_pt.y) * 0.5,
+      (min_pt.z + max_pt.z) * 0.5
+    )
+    sx = Math.max(max_pt.x - min_pt.x, 1e-4)
+    sy = Math.max(max_pt.y - min_pt.y, 1e-4)
+    sz = Math.max(max_pt.z - min_pt.z, 1e-4)
+
+    resolved = if recipe.physics_shape == "auto"
+                 max_xz = Math.max(sx, sz)
+                 (sy > 1.5 * max_xz && (sx - sz).abs <= 0.35 * max_xz) ? "capsule" : "box"
+               else
+                 recipe.physics_shape
+               end
+
+    collider = case resolved
+               when "sphere"
+                 Geometry::PhysicsCollider.new(
+                   shape_type: "sphere",
+                   center: center,
+                   radius: doc.compute_bounding_sphere_radius(center),
+                   mass: recipe.physics_mass
+                 )
+               when "capsule"
+                 radius = Math.max(Math.max(sx * 0.5, sz * 0.5), 1e-4)
+                 cyl_height = Math.max(sy - 2.0 * radius, 1e-4)
+                 Geometry::PhysicsCollider.new(
+                   shape_type: "capsule",
+                   center: center,
+                   radius: radius,
+                   height: cyl_height,
+                   mass: recipe.physics_mass
+                 )
+               else
+                 Geometry::PhysicsCollider.new(
+                   shape_type: "box",
+                   center: center,
+                   size: Vec3.new(sx, sy, sz),
+                   mass: recipe.physics_mass
+                 )
+               end
+    doc.colliders << collider
   end
 
   # Loads a recipe YAML file, runs generation, and exports a binary glTF 2.0 `.glb`.

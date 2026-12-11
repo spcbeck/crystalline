@@ -65,20 +65,24 @@ module Crystalline
       end
       bin_bytes = bin_io.to_slice
 
-      gltf = {
-        "asset" => {
-          "version"   => "2.0",
-          "generator" => "crystalline #{Crystalline::VERSION}",
-        },
-        "scene"       => 0,
-        "scenes"      => [{"nodes" => [0]}],
-        "nodes"       => [{"mesh" => 0, "name" => doc.name}],
-        "meshes"      => [{"name" => doc.name, "primitives" => gl_primitives}],
-        "materials"   => gl_materials,
-        "buffers"     => [{"byteLength" => bin_bytes.size}],
-        "bufferViews" => buffer_views,
-        "accessors"   => accessors,
-      }.to_json
+      gltf = if doc.colliders.empty?
+               {
+                 "asset" => {
+                   "version"   => "2.0",
+                   "generator" => "crystalline #{Crystalline::VERSION}",
+                 },
+                 "scene"       => 0,
+                 "scenes"      => [{"nodes" => [0]}],
+                 "nodes"       => [{"mesh" => 0, "name" => doc.name}],
+                 "meshes"      => [{"name" => doc.name, "primitives" => gl_primitives}],
+                 "materials"   => gl_materials,
+                 "buffers"     => [{"byteLength" => bin_bytes.size}],
+                 "bufferViews" => buffer_views,
+                 "accessors"   => accessors,
+               }.to_json
+             else
+               build_gltf_with_physics_json(doc, gl_primitives, gl_materials, bin_bytes.size, buffer_views, accessors)
+             end
 
       json_io = IO::Memory.new
       json_io.print(gltf)
@@ -225,6 +229,91 @@ module Crystalline
         "type"          => "SCALAR",
       }.to_json)
       {bv_idx, acc_idx}
+    end
+
+    private def build_gltf_with_physics_json(
+      doc : Geometry::MeshDocument,
+      gl_primitives : Array(JSON::Any),
+      gl_materials : Array(JSON::Any),
+      bin_size : Int32,
+      buffer_views : Array(JSON::Any),
+      accessors : Array(JSON::Any),
+    ) : String
+      child_indices = (1..doc.colliders.size).map { |idx| JSON::Any.new(idx.to_i64) }
+      nodes = [
+        JSON::Any.new({
+          "mesh"     => JSON::Any.new(0_i64),
+          "name"     => JSON::Any.new(doc.name),
+          "children" => JSON::Any.new(child_indices),
+        }),
+      ]
+      shapes = [] of JSON::Any
+
+      doc.colliders.each_with_index do |collider, idx|
+        shape_idx = shapes.size
+        shape_entry = case collider.shape_type
+                      when "sphere"
+                        {
+                          "type"   => JSON::Any.new("sphere"),
+                          "sphere" => JSON::Any.new({"radius" => JSON::Any.new(collider.radius)}),
+                        }
+                      when "capsule"
+                        {
+                          "type"    => JSON::Any.new("capsule"),
+                          "capsule" => JSON::Any.new({
+                            "height"       => JSON::Any.new(collider.height),
+                            "radiusTop"    => JSON::Any.new(collider.radius),
+                            "radiusBottom" => JSON::Any.new(collider.radius),
+                          }),
+                        }
+                      else
+                        sz = collider.size
+                        {
+                          "type" => JSON::Any.new("box"),
+                          "box"  => JSON::Any.new({
+                            "size" => JSON::Any.new([JSON::Any.new(sz.x), JSON::Any.new(sz.y), JSON::Any.new(sz.z)]),
+                          }),
+                        }
+                      end
+        shapes << JSON::Any.new(shape_entry)
+
+        rb_ext = {
+          "collider" => JSON::Any.new({
+            "geometry" => JSON::Any.new({"shape" => JSON::Any.new(shape_idx.to_i64)}),
+          }),
+        }
+        if mass = collider.mass
+          rb_ext["motion"] = JSON::Any.new({"mass" => JSON::Any.new(mass)})
+        end
+
+        center = collider.center
+        nodes << JSON::Any.new({
+          "name"        => JSON::Any.new("#{doc.name}_Collider_#{idx}"),
+          "translation" => JSON::Any.new([JSON::Any.new(center.x), JSON::Any.new(center.y), JSON::Any.new(center.z)]),
+          "extensions"  => JSON::Any.new({"KHR_physics_rigid_bodies" => JSON::Any.new(rb_ext)}),
+        })
+      end
+
+      {
+        "asset" => {
+          "version"   => "2.0",
+          "generator" => "crystalline #{Crystalline::VERSION}",
+        },
+        "extensionsUsed" => ["KHR_implicit_shapes", "KHR_physics_rigid_bodies"],
+        "extensions"     => {
+          "KHR_implicit_shapes" => {
+            "shapes" => shapes,
+          },
+        },
+        "scene"       => 0,
+        "scenes"      => [{"nodes" => [0]}],
+        "nodes"       => nodes,
+        "meshes"      => [{"name" => doc.name, "primitives" => gl_primitives}],
+        "materials"   => gl_materials,
+        "buffers"     => [{"byteLength" => bin_size}],
+        "bufferViews" => buffer_views,
+        "accessors"   => accessors,
+      }.to_json
     end
   end
 end

@@ -3,6 +3,8 @@ require "yaml"
 module Crystalline
   # Declarative procedural 3D recipe loaded from `*.cryst.yml` YAML files.
   struct Recipe
+    VALID_PHYSICS_SHAPES = {"auto", "box", "sphere", "capsule"}
+
     getter kind : String
     getter name : String
     getter seed : UInt64
@@ -10,6 +12,9 @@ module Crystalline
     getter output : String?
     getter? emit_uv2 : Bool
     getter uv2_margin : Float64
+    getter? emit_physics : Bool
+    getter physics_shape : String
+    getter physics_mass : Float64?
     getter params : Hash(String, YAML::Any)
 
     def initialize(
@@ -21,10 +26,22 @@ module Crystalline
       @output : String? = nil,
       @emit_uv2 : Bool = true,
       @uv2_margin : Float64 = 0.004,
+      @emit_physics : Bool = false,
+      @physics_shape : String = "auto",
+      @physics_mass : Float64? = nil,
     )
+      @physics_shape = @physics_shape.downcase
       raise RecipeError.new("Recipe 'variations' must be >= 1 (got #{@variations})") if @variations < 1
       if @uv2_margin < 0.0 || @uv2_margin >= 0.25
         raise RecipeError.new("Recipe 'uv2_margin' must be in [0.0, 0.25) (got #{@uv2_margin})")
+      end
+      unless VALID_PHYSICS_SHAPES.includes?(@physics_shape)
+        raise RecipeError.new("Recipe 'physics_shape' must be auto, box, sphere, or capsule (got '#{@physics_shape}')")
+      end
+      if mass = @physics_mass
+        if mass <= 0.0 || !mass.finite?
+          raise RecipeError.new("Recipe 'physics_mass' must be > 0.0 (got #{mass})")
+        end
       end
     end
 
@@ -70,13 +87,49 @@ module Crystalline
                      0.004
                    end
 
+      emit_physics = if phys_raw = root["emit_physics"]?
+                       phys_bool = phys_raw.as_bool?
+                       raise RecipeError.new("Recipe 'emit_physics' must be a boolean") if phys_bool.nil? && !phys_raw.raw.nil?
+                       phys_bool.nil? ? false : phys_bool
+                     else
+                       false
+                     end
+      physics_shape = if shape_raw = root["physics_shape"]?
+                        shape_str = shape_raw.as_s?
+                        raise RecipeError.new("Recipe 'physics_shape' must be a string") if shape_str.nil? && !shape_raw.raw.nil?
+                        shape_str || "auto"
+                      else
+                        "auto"
+                      end
+      physics_mass = if mass_raw = root["physics_mass"]?
+                       if mass_raw.raw.nil?
+                         nil
+                       else
+                         mv = mass_raw.as_f?.try(&.to_f64) || mass_raw.as_i64?.try(&.to_f64)
+                         raise RecipeError.new("Recipe 'physics_mass' must be a positive number") unless mv
+                         mv
+                       end
+                     end
+
       params = {} of String => YAML::Any
       if raw_params = root["params"]?.try(&.as_h?)
         raw_params.each do |key, val|
           params[key.as_s] = val
         end
       end
-      Recipe.new(kind.downcase, name, seed, params, variations, output, emit_uv2, uv2_margin)
+      Recipe.new(
+        kind.downcase,
+        name,
+        seed,
+        params,
+        variations,
+        output,
+        emit_uv2,
+        uv2_margin,
+        emit_physics,
+        physics_shape,
+        physics_mass
+      )
     rescue ex : YAML::ParseException
       raise RecipeError.new("Failed to parse recipe YAML: #{ex.message}")
     end
@@ -134,7 +187,19 @@ module Crystalline
     end
 
     def with_seed(new_seed : UInt64) : Recipe
-      Recipe.new(@kind, @name, new_seed, @params, @variations, @output, @emit_uv2, @uv2_margin)
+      Recipe.new(
+        @kind,
+        @name,
+        new_seed,
+        @params,
+        @variations,
+        @output,
+        @emit_uv2,
+        @uv2_margin,
+        @emit_physics,
+        @physics_shape,
+        @physics_mass
+      )
     end
 
     # Returns a cloned recipe with optional seed, parameter overrides, and variation count applied.
@@ -144,6 +209,9 @@ module Crystalline
       variations_override : Int32? = nil,
       emit_uv2_override : Bool? = nil,
       uv2_margin_override : Float64? = nil,
+      emit_physics_override : Bool? = nil,
+      physics_shape_override : String? = nil,
+      physics_mass_override : Float64? = nil,
     ) : Recipe
       merged = @params.dup
       if overrides = param_overrides
@@ -157,7 +225,10 @@ module Crystalline
         variations_override || @variations,
         @output,
         emit_uv2_override.nil? ? @emit_uv2 : emit_uv2_override,
-        uv2_margin_override || @uv2_margin
+        uv2_margin_override || @uv2_margin,
+        emit_physics_override.nil? ? @emit_physics : emit_physics_override,
+        physics_shape_override || @physics_shape,
+        physics_mass_override || @physics_mass
       )
     end
   end
