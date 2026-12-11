@@ -5,8 +5,8 @@ Pure-Crystal procedural 3D geometry generator for deterministic glTF 2.0 / `.glb
 ## Build & Test
 
 ```sh
-shards build --release -Dexecution_context
-crystal spec -Dexecution_context
+shards build --release
+crystal spec
 ameba
 ```
 
